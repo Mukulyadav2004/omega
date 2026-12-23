@@ -84,7 +84,7 @@ export function parseX11Color(spec: string): { r: number; g: number; b: number }
   const lc = spec.trim().toLowerCase();
   const scaled = (hex: string | undefined): number | undefined => {
     if (hex === undefined || !/^[0-9a-f]{1,4}$/.test(hex)) return undefined;
-    return parseInt(hex, 16) / (16 ** hex.length - 1);
+    return Number.parseInt(hex, 16) / (16 ** hex.length - 1);
   };
   if (lc.startsWith("rgb:") || lc.startsWith("rgba:")) {
     const parts = lc.slice(lc.indexOf(":") + 1).split("/");
