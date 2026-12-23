@@ -7,7 +7,11 @@ import { createHash } from "node:crypto";
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /** `Sec-WebSocket-Accept` for a client's `Sec-WebSocket-Key`. */
-export const websocketAccept = (key: string): string => createHash("sha1").update(key + GUID, "latin1").digest("base64");
+export const websocketAccept = (key: string): string => {
+  // RFC 6455 §4.2.2 requires SHA-1 over the client's public nonce and fixed GUID. This is not authentication.
+  // Keep Latin-1 encoding for compatibility even when callers supply non-ASCII text.
+  return createHash("sha1").update(key + GUID, "latin1").digest("base64");
+};
 
 /** A `Sec-WebSocket-Key` as RFC 6455 has it: the base64 of 16 bytes. */
 export const isWebSocketKey = (value: unknown): value is string =>
