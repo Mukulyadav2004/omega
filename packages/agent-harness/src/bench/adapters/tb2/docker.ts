@@ -89,9 +89,12 @@ export function sanitizeDockerName(value: string): string {
   const cleaned = value
     .toLowerCase()
     .replace(/[^a-z0-9_.-]+/g, "-")
-    .replace(/^[^a-z0-9]+/, "")
-    .replace(/[^a-z0-9]+$/, "");
-  return cleaned || "task";
+    .replace(/^[^a-z0-9]+/, "");
+  let end = cleaned.length;
+  while (end > 0 && /[_.-]/.test(cleaned.charAt(end - 1))) {
+    end--;
+  }
+  return cleaned.slice(0, end) || "task";
 }
 
 /**
