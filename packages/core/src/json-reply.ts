@@ -27,8 +27,6 @@ export interface JsonReplyExtractionOptions {
 
 const WHOLE_FENCE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i;
 const ANY_FENCE = /```(?:json)?[^\S\n]*\n?([\s\S]*?)```/gi;
-// Bounds the span scan so a long reply full of braces cannot make extraction quadratic for long.
-const MAX_SPAN_STARTS = 64;
 
 export function extractJsonFromReply(reply: string, options: JsonReplyExtractionOptions = {}): JsonReplyExtraction {
   const trimmed = reply.trim();
@@ -54,18 +52,18 @@ function* fallbackCandidates(trimmed: string): Generator<JsonReplyCandidate> {
     if (fenced.ok) yield { ok: true, value: fenced.value, source: "fence" };
   }
 
-  let starts = 0;
-  for (let index = 0; index < trimmed.length && starts < MAX_SPAN_STARTS; index += 1) {
+  if (!trimmed.includes("{") && !trimmed.includes("[")) return;
+  const ends = jsonValueEnds(trimmed);
+  for (let index = 0; index < trimmed.length; index += 1) {
     const char = trimmed[index];
     if (char !== "{" && char !== "[") continue;
-    starts += 1;
-    const end = balancedEnd(trimmed, index);
-    if (end === -1) continue;
-    const span = tryParse(trimmed.slice(index, end + 1));
+    const end = ends[index]!;
+    if (end === 0) continue;
+    const span = tryParse(trimmed.slice(index, end));
     if (!span.ok) continue;
     yield { ok: true, value: span.value, source: "span" };
     // Never start inside a span that parsed: its nested values are part of it, not candidates.
-    index = end;
+    index = end - 1;
   }
 }
 
@@ -77,24 +75,68 @@ function tryParse(text: string): { ok: true; value: JsonValue } | { ok: false; e
   }
 }
 
-// Index of the bracket that closes the one at `start`, or -1. Brackets inside JSON strings are skipped.
-function balancedEnd(text: string, start: number): number {
-  const stack: string[] = [];
-  let inString = false;
-  for (let index = start; index < text.length; index += 1) {
-    const char = text[index];
-    if (inString) {
-      if (char === "\\") index += 1;
-      else if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') inString = true;
-    else if (char === "{") stack.push("}");
-    else if (char === "[") stack.push("]");
-    else if (char === "}" || char === "]") {
-      if (stack.pop() !== char) return -1;
-      if (stack.length === 0) return index;
-    }
+function isJsonSpace(char: string | undefined): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r";
+}
+
+// Work backwards so overlapping starts share suffix checks instead of rescanning malformed spans.
+// Entries are exclusive ends (zero means invalid), except nextToken, which skips JSON whitespace.
+function jsonValueEnds(text: string): Uint32Array {
+  const nextToken = new Uint32Array(text.length + 1);
+  const stringTailEnds = new Uint32Array(text.length + 1);
+  const valueEnds = new Uint32Array(text.length + 1);
+  const sequenceEnds = new Uint32Array(text.length + 1);
+  const escape = /\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})/y;
+  const primitive = /true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+  nextToken[text.length] = text.length;
+
+  // A sequence starts with an array item or an object member. Its closing bracket tells which.
+  function sequenceEnd(start: number, close: "]" | "}"): number {
+    const end = sequenceEnds[start]!;
+    return end !== 0 && text[end - 1] === close ? end : 0;
   }
-  return -1;
+
+  for (let index = text.length - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    const after = nextToken[index + 1]!;
+    nextToken[index] = isJsonSpace(char) ? after : index;
+
+    // A string tail starts *inside* a string, so an unescaped quote closes it.
+    if (char === '"') stringTailEnds[index] = index + 1;
+    else if (char === "\\") {
+      escape.lastIndex = index;
+      if (escape.test(text)) stringTailEnds[index] = stringTailEnds[escape.lastIndex]!;
+    } else if (text.charCodeAt(index) >= 0x20) stringTailEnds[index] = stringTailEnds[index + 1]!;
+
+    let end = 0;
+    if (char === "{" || char === "[") {
+      const close = char === "{" ? "}" : "]";
+      end = text[after] === close ? after + 1 : sequenceEnd(after, close);
+    } else if (char === '"') {
+      end = stringTailEnds[index + 1]!;
+    } else {
+      // Only try primitives where a value can start. In particular, don't rescan a number from
+      // each of its digits; none of the interior characters follows a value delimiter.
+      const previous = text[index - 1];
+      if (previous === "[" || previous === "," || previous === ":" || isJsonSpace(previous)) {
+        primitive.lastIndex = index;
+        if (primitive.test(text)) end = primitive.lastIndex;
+      }
+    }
+    if (end === 0) continue;
+    valueEnds[index] = end;
+
+    let next = nextToken[end]!;
+    let close: "]" | "}" = "]";
+    if (char === '"' && text[next] === ":") {
+      // A quoted key followed by a colon starts an object member, not an array item.
+      const memberEnd = valueEnds[nextToken[next + 1]!]!;
+      if (memberEnd === 0) continue;
+      next = nextToken[memberEnd]!;
+      close = "}";
+    }
+    if (text[next] === close) sequenceEnds[index] = next + 1;
+    else if (text[next] === ",") sequenceEnds[index] = sequenceEnd(nextToken[next + 1]!, close);
+  }
+  return valueEnds;
 }
