@@ -21,7 +21,11 @@ export function canonicalJson(value: unknown): string {
     try {
       if (Array.isArray(value)) return `[${Array.from(value, visit).join(",")}]`;
       const record = value as Record<string, unknown>;
-      return `{${Object.keys(record).sort().map((key) => `${visit(key)}:${visit(record[key])}`).join(",")}}`;
+      const keys = Object.keys(record).sort((a, b) => {
+        if (a === b) return 0;
+        return a < b ? -1 : 1;
+      });
+      return `{${keys.map((key) => `${visit(key)}:${visit(record[key])}`).join(",")}}`;
     } finally { ancestors.delete(value); }
   };
   return visit(value);
