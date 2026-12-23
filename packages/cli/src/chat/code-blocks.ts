@@ -22,8 +22,10 @@ const OPENING_FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/u;
 export function extractCodeBlocks(markdown: string): CodeBlock[] {
   const rows = markdown.replace(/\r\n?/gu, "\n").split("\n");
   const blocks: CodeBlock[] = [];
-  for (let i = 0; i < rows.length; i += 1) {
-    const open = OPENING_FENCE.exec(rows[i]!);
+  let cursor = 0;
+  while (cursor < rows.length) {
+    const open = OPENING_FENCE.exec(rows[cursor]!);
+    cursor += 1;
     if (open === null) continue;
     const indent = open[1]!.length;
     const fence = open[2]!;
@@ -31,10 +33,11 @@ export function extractCodeBlocks(markdown: string): CodeBlock[] {
     // A backtick fence's info string cannot hold a backtick (that line is inline code, not a fence).
     if (fence[0] === "`" && info.includes("`")) continue;
     const content: string[] = [];
-    let j = i + 1;
-    for (; j < rows.length; j += 1) {
-      if (isClosingFence(rows[j]!, fence)) break;
-      content.push(stripIndent(rows[j]!, indent));
+    while (cursor < rows.length) {
+      const row = rows[cursor]!;
+      cursor += 1;
+      if (isClosingFence(row, fence)) break;
+      content.push(stripIndent(row, indent));
     }
     const lang = info.split(/\s+/u)[0];
     const code = content.join("\n");
@@ -44,7 +47,6 @@ export function extractCodeBlocks(markdown: string): CodeBlock[] {
       code,
       lines: content.length,
     });
-    i = j;
   }
   return blocks;
 }
