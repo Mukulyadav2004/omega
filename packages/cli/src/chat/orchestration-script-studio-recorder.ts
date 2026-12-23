@@ -107,15 +107,16 @@ export function orchestrationScriptRunTitle(script: string): string {
   else if (line.startsWith("/*")) body = commentBody(line.slice(2));
   else if (line.startsWith("*") && !line.startsWith("*/")) body = commentBody(line.slice(1));
   else return ORCHESTRATION_SCRIPT_RUN_DEFAULT_TITLE;
+  const escape = String.fromCharCode(0x1b);
   const plain = body
     // Terminal escape sequences, then any other control, line-break, bidi or zero-width character.
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "")
-    .replace(/\u001b[@-_]/gu, "")
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "")
+    .replace(new RegExp(`${escape}\\[[0-?]*[ -/]*[@-~]`, "gu"), "")
+    .replace(new RegExp(`${escape}[@-_]`, "gu"), "")
+    .replace(/[\p{Cc}\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "")
     .replace(/\s+/gu, " ")
     .trim();
   if (plain.length === 0) return ORCHESTRATION_SCRIPT_RUN_DEFAULT_TITLE;
-  const masked = safeTuiText(plain).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu, " ").replace(/\s+/gu, " ").trim();
+  const masked = safeTuiText(plain).replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/\s+/gu, " ").trim();
   if (masked.length === 0) return ORCHESTRATION_SCRIPT_RUN_DEFAULT_TITLE;
   const points = Array.from(masked); if (points.length <= TITLE_MAX) return masked;
   const cut = points.slice(0, TITLE_MAX - 1).join("");
