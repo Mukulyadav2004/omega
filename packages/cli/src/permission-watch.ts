@@ -22,6 +22,10 @@ export class SseDecoder {
   private buffer = "";
 
   push(chunk: string): SseEvent[] {
+    // Normalize CRLF even when its two characters arrive in different chunks.
+    if (this.buffer.endsWith("\r") && chunk.startsWith("\n")) {
+      this.buffer = this.buffer.slice(0, -1);
+    }
     this.buffer += chunk.replace(/\r\n/g, "\n");
     const events: SseEvent[] = [];
     let boundary = this.buffer.indexOf("\n\n");
